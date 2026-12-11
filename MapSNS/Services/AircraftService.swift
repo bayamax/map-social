@@ -18,10 +18,10 @@ struct DisplayAircraft: Identifiable {
 // MARK: - 調整ノブ
 
 enum AircraftTuning {
-    static let pollInterval: TimeInterval = 10        // adsb.lol 取得間隔（匿名は約1req/秒までなので余裕を持つ）
+    static let pollInterval: TimeInterval = 30        // adsb.lol 取得間隔。匿名枠は 1 IP あたり 1日500回なので詰めない（間は推測航法で動かす）
     static let animationInterval: TimeInterval = 1.0 / 10.0
     static let maxAircraft = 30                       // 表示上限（中心に近い順）。1機 = Canvas 1枚なので数がそのまま描画負荷
-    static let staleAfter: Double = 60                // この秒数更新が無ければ消す
+    static let staleAfter: Double = 100               // この秒数更新が無ければ消す（取得3回ぶん）
     static let hideAboveSpan: Double = 12             // 緯度デルタがこれ超（大陸規模）なら「世界モード」に切替
     static let maxRadiusNM: Double = 250              // API 上限
 
@@ -36,10 +36,43 @@ enum AircraftTuning {
     static let worldStaleAfter: Double = 200
 }
 
+// MARK: - 取得回数の管理
+//
+// adsb.lol の匿名枠は 1 IP あたり 1日500回で、超えると 429（Retry-After 付き）が返る
+// （https://www.adsb.lol/docs/open-data/api 、2026-12-12 確認）。
+// 端末で 1日（UTC）の回数を数えて余裕を残して止め、429 が返ったら指定の時間は叩かない。
+enum AdsbBudget {
+    static let dailyLimit = 450
+    private static let dayKey = "adsbBudgetDay", countKey = "adsbBudgetCount", blockKey = "adsbBlockedUntil"
+
+    static func dayString(_ date: Date) -> String {
+        var cal = Calendar(identifier: .gregorian); cal.timeZone = TimeZone(identifier: "UTC")!
+        let c = cal.dateComponents([.year, .month, .day], from: date)
+        return String(format: "%04d-%02d-%02d", c.year ?? 0, c.month ?? 0, c.day ?? 0)
+    }
+
+    /// 1回ぶん使えるなら数えて true。上限に達した日・429 の待ち時間中は false。
+    static func trySpend(now: Date = Date(), defaults: UserDefaults = .standard) -> Bool {
+        if now.timeIntervalSince1970 < defaults.double(forKey: blockKey) { return false }
+        let today = dayString(now)
+        var count = defaults.string(forKey: dayKey) == today ? defaults.integer(forKey: countKey) : 0
+        guard count < dailyLimit else { return false }
+        count += 1
+        defaults.set(today, forKey: dayKey); defaults.set(count, forKey: countKey)
+        return true
+    }
+
+    /// 429 を受けたとき。Retry-After（秒）が無ければ 2分、最短30秒・最長1時間。
+    static func block(retryAfter: String?, now: Date = Date(), defaults: UserDefaults = .standard) {
+        let secs = min(3600, max(30, retryAfter.flatMap { Double($0.trimmingCharacters(in: .whitespaces)) } ?? 120))
+        defaults.set(now.timeIntervalSince1970 + secs, forKey: blockKey)
+    }
+}
+
 // MARK: - サービス（adsb.lol → 推測航法（速度×経過時間）で滑らかに動かす）
 //
 // バスと違って飛行機は速い（〜250m/s）ので、2点間の直線補間ではなく
-// 「最終観測位置から対地速度・進行方向で外挿」する。10秒ごとの再取得で位置を補正する。
+// 「最終観測位置から対地速度・進行方向で外挿」する。30秒ごとの再取得で位置を補正する。
 // バックエンドを介さず端末から直接取得する（無料・キー不要）。
 
 @MainActor
@@ -69,7 +102,7 @@ final class AircraftService: ObservableObject {
     private var inflight = false          // ローカル取得中
     private var worldInflight = false     // 世界取得中（機種ぶんリクエストが連続するので長い）
     /// 地図操作のたびに叩かない：ローカル取得の最短間隔（秒）。adsb.lol 匿名は詰めると 429 になる
-    private static let minLocalInterval: Double = 4
+    private static let minLocalInterval: Double = 15
 
     // MARK: ライフサイクル
     func start(region: MKCoordinateRegion) {
@@ -351,14 +384,17 @@ final class AircraftService: ObservableObject {
         await fetchList("https://api.adsb.lol/v2/type/\(type)")
     }
     nonisolated private static func fetchList(_ urlString: String) async -> [RawAircraft] {
-        guard let url = URL(string: urlString) else { return [] }
+        guard let url = URL(string: urlString), AdsbBudget.trySpend() else { return [] }
         var req = URLRequest(url: url)
         req.timeoutInterval = 15
         req.setValue("MapSNS/1.0 (iOS)", forHTTPHeaderField: "User-Agent")
         struct Resp: Decodable { let ac: [RawAircraft] }
         do {
             let (data, resp) = try await URLSession.shared.data(for: req)
-            if let http = resp as? HTTPURLResponse, !(200...299).contains(http.statusCode) { return [] }
+            if let http = resp as? HTTPURLResponse, !(200...299).contains(http.statusCode) {
+                if http.statusCode == 429 { AdsbBudget.block(retryAfter: http.value(forHTTPHeaderField: "Retry-After")) }
+                return []
+            }
             return (try? JSONDecoder().decode(Resp.self, from: data))?.ac ?? []
         } catch {
             return []

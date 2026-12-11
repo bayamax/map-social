@@ -384,6 +384,17 @@ struct MapTimelineView: View {
             if weatherService.isEnabled {
                 WeatherOverlay(effect: weatherService.effect)
                     .allowsHitTesting(false)
+                // 出典（Open-Meteo、CC BY 4.0）。天気を出している間だけ地図の左下に置く
+                Link(destination: URL(string: "https://open-meteo.com/")!) {
+                    Text(verbatim: "Weather data by Open-Meteo.com")
+                        .font(.caption2)
+                        .foregroundColor(.white)
+                        .padding(.horizontal, 8).padding(.vertical, 4)
+                        .background(Color.black.opacity(0.55), in: Capsule())
+                }
+                .accessibilityIdentifier("weatherCredit")
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
+                .padding(.leading, 12).padding(.bottom, 44)
             }
 
             // 散歩モードの操作レイヤー：下半分ドラッグ=移動 / 上半分ドラッグ=視点回転
@@ -705,6 +716,10 @@ struct MapTimelineView: View {
         }
         .sheet(item: $selectedWebcam) { cam in
             WebcamPlayerView(webcam: cam)
+        }
+        // カメラを開いている間は地図が隠れるので、飛行機の取得を止める（adsb.lol の回数を使わない）
+        .onChange(of: selectedWebcam == nil) { _, closed in
+            if closed { aircraftService.resumeIfEnabled() } else { aircraftService.pause() }
         }
         .sheet(item: $replyingTo) { parent in
             ReplyView(parent: parent, viewModel: viewModel)

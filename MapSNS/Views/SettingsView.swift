@@ -42,6 +42,16 @@ struct SettingsView: View {
                     }
                 }
             }
+            Section(header: Text("データ提供"),
+                    footer: Text("飛行機の位置は adsb.lol の情報を含み、Open Database License (ODbL) のもとで提供されています。ライブ映像は YouTube の埋め込みプレーヤーで再生しており、視聴には YouTube 利用規約が適用されます。")) {
+                Link(destination: URL(string: "https://open-meteo.com/")!) { Text(verbatim: "Weather data by Open-Meteo.com") }
+                Link(destination: URL(string: "https://creativecommons.org/licenses/by/4.0/")!) { Text(verbatim: "CC BY 4.0") }
+                Link(destination: URL(string: "https://www.adsb.lol/")!) { Text(verbatim: "adsb.lol") }
+                Link(destination: URL(string: "https://opendatacommons.org/licenses/odbl/1-0/")!) { Text(verbatim: "Open Database License (ODbL)") }
+                Link(destination: URL(string: "https://wheretheiss.at/")!) { Text(verbatim: "Where the ISS at?") }
+                Link("YouTube 利用規約", destination: URL(string: "https://www.youtube.com/t/terms")!)
+                Link("Google プライバシーポリシー", destination: URL(string: "https://policies.google.com/privacy")!)
+            }
             if !auth.isLoggedIn {
                 Section(footer: Text("いまはゲストとして閲覧中です。登録すると、地図に書き込めるようになります。")) {
                     Button("ログイン / 新規登録") {

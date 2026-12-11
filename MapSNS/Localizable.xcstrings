@@ -1848,6 +1848,94 @@
           }
         }
       }
+    },
+    "Google プライバシーポリシー": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Google Privacy Policy"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Google プライバシーポリシー"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Политика конфиденциальности Google"
+          }
+        }
+      }
+    },
+    "YouTube 利用規約": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "YouTube Terms of Service"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "YouTube 利用規約"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Условия использования YouTube"
+          }
+        }
+      }
+    },
+    "データ提供": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Data sources"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "データ提供"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Источники данных"
+          }
+        }
+      }
+    },
+    "飛行機の位置は adsb.lol の情報を含み、Open Database License (ODbL) のもとで提供されています。ライブ映像は YouTube の埋め込みプレーヤーで再生しており、視聴には YouTube 利用規約が適用されます。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Contains information from adsb.lol, which is made available here under the Open Database License (ODbL). Live video plays in the embedded YouTube player; by watching you agree to the YouTube Terms of Service."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "飛行機の位置は adsb.lol の情報を含み、Open Database License (ODbL) のもとで提供されています。ライブ映像は YouTube の埋め込みプレーヤーで再生しており、視聴には YouTube 利用規約が適用されます。"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Содержит информацию adsb.lol, которая доступна здесь по лицензии Open Database License (ODbL). Прямые трансляции воспроизводятся во встроенном плеере YouTube; просмотр означает согласие с Условиями использования YouTube."
+          }
+        }
+      }
     }
   },
   "version": "1.0"
