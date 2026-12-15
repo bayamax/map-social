@@ -114,6 +114,7 @@ struct MapTimelineView: View {
     @State private var isPresentingNewPost = false
     @State private var replyingTo: Post?
     @State private var reportingPost: Post?
+    @State private var deleteError: String?
     // Map のカメラ位置（3D の傾き付き）。ユーザ操作で自動的に更新される。
     @State private var cameraPosition: MapCameraPosition = .camera(
         MapCamera(centerCoordinate: CLLocationCoordinate2D(latitude: 35.681236, longitude: 139.767125),
@@ -184,6 +185,10 @@ struct MapTimelineView: View {
                             .shadow(radius: 2)
                             .contentShape(Rectangle())
                             .onTapGesture { viewModel.selectedPost = post }
+                            // 場所を選んでいる間は、ほかの投稿を薄くして「書き込み中」の吹き出しに重ならないようにする
+                            .opacity(isPlacingPin ? 0.18 : 1)
+                            .allowsHitTesting(!isPlacingPin)
+                            .animation(.easeInOut(duration: 0.2), value: isPlacingPin)
                     }
                 }
 
@@ -359,6 +364,20 @@ struct MapTimelineView: View {
             }
             .onReceive(NotificationCenter.default.publisher(for: .init("ReportPost"))) { notif in
                 if let p = notif.object as? Post { reportingPost = p }
+            }
+            // 自分の投稿の削除（投稿詳細シートから）
+            .onReceive(NotificationCenter.default.publisher(for: .init("DeletePost"))) { notif in
+                guard let p = notif.object as? Post else { return }
+                viewModel.delete(post: p) { error in deleteError = error }
+            }
+            // 書き込み中（場所選び・投稿画面）は新着を保留し、終わったらまとめて反映する
+            .onChange(of: isPlacingPin || isPresentingNewPost) { _, composing in
+                viewModel.setHoldingUpdates(composing)
+            }
+            // ほかの端末で消された投稿・新しい投稿を拾う（45秒ごと。書き込み中は保留される）
+            .onReceive(Timer.publish(every: 45, on: .main, in: .common).autoconnect()) { _ in
+                guard UIApplication.shared.applicationState == .active else { return }
+                viewModel.fetchPosts()
             }
             // ブロック状態が変わったらタイムラインを再取得
             .onReceive(NotificationCenter.default.publisher(for: .init("BlockStatusChanged"))) { _ in
@@ -733,6 +752,11 @@ struct MapTimelineView: View {
                 reportingPost = nil
             }
         }
+        .alert("削除できませんでした", isPresented: Binding(get: { deleteError != nil }, set: { if !$0 { deleteError = nil } })) {
+            Button("OK", role: .cancel) { deleteError = nil }
+        } message: {
+            Text(deleteError ?? "")
+        }
         } // MapReader
     }
 
@@ -782,6 +806,14 @@ struct MapTimelineView: View {
             let delay = Double(env["SCREENSHOT_OPENPOST_DELAY"] ?? "6") ?? 6
             DispatchQueue.main.asyncAfter(deadline: .now() + delay) {
                 if let p = viewModel.posts.first(where: { $0.id == pid }) { viewModel.selectedPost = p }
+            }
+        }
+        // SCREENSHOT_PLACEPIN=1 で「場所を選ぶ」状態にする（ほかの吹き出しが薄くなることの確認用）
+        if env["SCREENSHOT_PLACEPIN"] == "1" {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 6) {
+                bubbleFollowsUser = false
+                bubbleCoordinate = currentCamera?.centerCoordinate ?? viewModel.region.center
+                isPlacingPin = true
             }
         }
         // SCREENSHOT_NEWPOST=1 で新規投稿シートを自動で開く（写真投稿UIの確認・撮影用）
@@ -1046,8 +1078,14 @@ struct PostDetailSheet: View {
 
             // アクションメニュー
             .confirmationDialog("操作", isPresented: $showMenu, titleVisibility: .visible) {
-                Button("通報", role: .destructive) {
-                    showReportConfirm = true
+                if isOwnPost {
+                    Button("削除", role: .destructive) {
+                        showDeleteConfirm = true
+                    }
+                } else {
+                    Button("通報", role: .destructive) {
+                        showReportConfirm = true
+                    }
                 }
                 if AuthManager.shared.isLoggedIn {
                     let myID = AuthManager.shared.currentUser?.id
@@ -1079,6 +1117,15 @@ struct PostDetailSheet: View {
                 Button("キャンセル", role: .cancel) {}
                 Button("解除", role: .destructive) {
                     AuthManager.shared.unblock(userID: post.user.id)
+                }
+            }
+
+            .alert("この投稿を削除しますか？", isPresented: $showDeleteConfirm) {
+                Button("キャンセル", role: .cancel) {}
+                Button("削除", role: .destructive) {
+                    // 先にシートを閉じ、地図側で削除する（通報と同じ経路）
+                    NotificationCenter.default.post(name: .init("DeletePost"), object: post)
+                    dismiss()
                 }
             }
 
@@ -1151,6 +1198,13 @@ struct PostDetailSheet: View {
     @State private var showBlockConfirm = false
     @State private var showUnblockConfirm = false
     @State private var showReportConfirm = false
+    @State private var showDeleteConfirm = false
+
+    /// ログイン中の自分の投稿か
+    private var isOwnPost: Bool {
+        guard AuthManager.shared.isLoggedIn, let me = AuthManager.shared.currentUser else { return false }
+        return me.id == post.user.id
+    }
 }
 
 // MARK: - 現在地マーカー（立体的）

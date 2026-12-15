@@ -291,6 +291,26 @@ final class APIService {
             .eraseToAnyPublisher()
     }
 
+    // MARK: - 投稿削除（自分の投稿だけ。サーバは投稿者本人以外に 404 を返す）
+    func deletePost(postID: Int) -> AnyPublisher<Void, Error> {
+        guard let url = URL(string: "\(apiURL)/posts/\(postID)/") else {
+            return Fail(error: URLError(.badURL)).eraseToAnyPublisher()
+        }
+        var req = URLRequest(url: url)
+        req.httpMethod = "DELETE"
+        req.setValue("application/json", forHTTPHeaderField: "Accept")
+        return authorizedData { req }
+            .tryMap { output in
+                if let http = output.response as? HTTPURLResponse, !(200...299).contains(http.statusCode) {
+                    let msg = Self.parseErrorMessage(from: output.data) ?? "Server error (\(http.statusCode))"
+                    throw APIServiceError(message: msg)
+                }
+                return ()
+            }
+            .receive(on: DispatchQueue.main)
+            .eraseToAnyPublisher()
+    }
+
     // MARK: - アカウント削除
     func deleteAccount() -> AnyPublisher<Void, Error> {
         guard let url = URL(string: "\(apiURL)/auth/me/delete/") else {
