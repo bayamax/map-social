@@ -41,12 +41,23 @@ enum SolarCalculator {
     }
 }
 
+/// ストア用の画像を撮るときだけ、地名と各カメラの名前を消す（DEBUGビルド限定・環境変数 SCREENSHOT_NOLABELS=1）
+private let kNoLabels: Bool = {
+    #if DEBUG
+    return ProcessInfo.processInfo.environment["SCREENSHOT_NOLABELS"] == "1"
+    #else
+    return false
+    #endif
+}()
+
 // MARK: - マップスタイル切替
 /// 衛星(hybrid) ⇔ マップ(standard) を切り替えるモディファイア
 struct MapStyleModifier: ViewModifier {
     let isSatellite: Bool
     func body(content: Content) -> some View {
-        if isSatellite {
+        if kNoLabels {
+            content.mapStyle(.imagery(elevation: .realistic))
+        } else if isSatellite {
             content.mapStyle(.hybrid(elevation: .realistic, pointsOfInterest: .all))
         } else {
             content.mapStyle(.standard(elevation: .realistic, pointsOfInterest: .all))
@@ -101,6 +112,8 @@ struct MapTimelineView: View {
     @StateObject private var iss = ISSService()
     /// タップされたライブカメラ（シートで再生）
     @State private var selectedWebcam: Webcam?
+    /// 外から開かれたリンク（mapsocial://…）。カメラ一覧が届くまで持っておく
+    @State private var pendingLink: URL?
     @StateObject private var weatherService = WeatherService()
     @StateObject private var walk = WalkController()
     @StateObject private var presence = PresenceService()
@@ -225,7 +238,7 @@ struct MapTimelineView: View {
                 // 世界ライブカメラ（タップでシート再生）
                 // ISS のカメラだけは実位置（wheretheiss.at）に追従して地球を回る
                 ForEach(webcamService.cams) { cam in
-                    Annotation(cam.id == "iss" ? "" : cam.displayName,
+                    Annotation(cam.id == "iss" || kNoLabels ? "" : cam.displayName,
                                coordinate: resolvedCoordinate(of: cam),
                                anchor: cam.id == "iss" ? ISSMarker.anchor : .bottom) {
                         Group {
@@ -633,8 +646,10 @@ struct MapTimelineView: View {
                 }
             }
             .padding()
+            .opacity(kNoLabels ? 0 : 1)      // ストア用の画像を撮るときはボタンを写さない（DEBUG のみ）
         }
         .ignoresSafeArea(.container, edges: .top)
+        .toolbar(kNoLabels ? .hidden : .automatic, for: .tabBar)
         .coordinateSpace(.named("appSpace"))
         // 散歩モード：注釈（他人にも見えている）。プライバシー配慮の明示。
         .overlay(alignment: .top) {
@@ -736,6 +751,11 @@ struct MapTimelineView: View {
         .sheet(item: $selectedWebcam) { cam in
             WebcamPlayerView(webcam: cam)
         }
+        .onOpenURL { url in
+            pendingLink = url
+            applyPendingLink()
+        }
+        .onChange(of: webcamService.cams) { _, _ in applyPendingLink() }
         // カメラを開いている間は地図が隠れるので、飛行機の取得を止める（adsb.lol の回数を使わない）
         .onChange(of: selectedWebcam == nil) { _, closed in
             if closed { aircraftService.resumeIfEnabled() } else { aircraftService.pause() }
@@ -902,6 +922,42 @@ struct MapTimelineView: View {
         if ProcessInfo.processInfo.environment["SCREENSHOT_MOCK_AIRCRAFT"] == "1" { r.center = context.camera.centerCoordinate }
         #endif
         return r
+    }
+
+    // MARK: - 外からのリンク
+    /// mapsocial://cam/<id> … そのライブカメラを開く
+    /// mapsocial://newyear … 次に日付が変わる街のあたりを広く映す（年越しを時差の順にたどる入口）
+    private func applyPendingLink() {
+        guard let url = pendingLink, url.scheme == "mapsocial" else { pendingLink = nil; return }
+        let cams = webcamService.cams.filter { $0.id != "iss" }
+        guard !cams.isEmpty else { return }          // 一覧が届いたらもう一度呼ばれる
+        pendingLink = nil
+        switch url.host {
+        case "cam":
+            guard let cam = cams.first(where: { $0.id == url.lastPathComponent }) else { return }
+            withAnimation { cameraPosition = .camera(tiltedCamera(at: cam.coordinate)) }
+            selectedWebcam = cam
+        case "newyear":
+            guard let cam = Self.nextMidnightCam(cams, now: Date()) else { return }
+            selectedWebcam = nil
+            withAnimation {
+                cameraPosition = .camera(MapCamera(centerCoordinate: cam.coordinate,
+                                                   distance: 9_000_000, heading: 0, pitch: 0))
+            }
+        default:
+            break
+        }
+    }
+
+    /// 次に真夜中を迎えるカメラ。時刻は経度から求めた目安（15度で1時間）で、各国の標準時とは数十分ずれることがある
+    static func nextMidnightCam(_ cams: [Webcam], now: Date) -> Webcam? {
+        let utcHours = now.timeIntervalSince1970.truncatingRemainder(dividingBy: 86_400) / 3_600
+        func hoursToMidnight(_ cam: Webcam) -> Double {
+            let local = (utcHours + cam.lon / 15).truncatingRemainder(dividingBy: 24)
+            let h = local < 0 ? local + 24 : local
+            return 24 - h
+        }
+        return cams.min { hoursToMidnight($0) < hoursToMidnight($1) }
     }
 
     private func tiltedCamera(at coordinate: CLLocationCoordinate2D) -> MapCamera {

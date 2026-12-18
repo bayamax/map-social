@@ -12,6 +12,17 @@
 	<string>位置情報をマップ上に表示するために使用します。</string>
 	<key>NSCameraUsageDescription</key>
 	<string>その場で写真を撮って地図に投稿するために使用します。</string>
+	<key>CFBundleURLTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleURLName</key>
+			<string>com.Threadplanet.MapSNS</string>
+			<key>CFBundleURLSchemes</key>
+			<array>
+				<string>mapsocial</string>
+			</array>
+		</dict>
+	</array>
 	<key>NSAppTransportSecurity</key>
 	<dict>
 		<key>NSAllowsLocalNetworking</key>
